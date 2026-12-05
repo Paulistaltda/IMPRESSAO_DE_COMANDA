@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imprimir Encomenda – 80mm</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f1f1f1;color:#111}
+
+/* ====== TELA (painel de colagem) ====== */
+.app{max-width:900px;margin:0 auto;padding:18px;display:grid;gap:18px;grid-template-columns:1fr 340px;align-items:start}
+@media(max-width:800px){.app{grid-template-columns:1fr}}
+.panel{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.panel h1{font-size:18px;margin:0 0 4px}
+.panel p{font-size:13px;color:#555;margin:0 0 10px}
+textarea{width:100%;min-height:300px;padding:10px;border:1px solid #bbb;border-radius:8px;font:13px/1.4 Consolas,monospace;resize:vertical}
+.btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+button{padding:12px 16px;border:0;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer}
+.b-print{background:#111;color:#fff;flex:1}
+.b-clear{background:#e5e5e5;color:#111}
+.preview-wrap{display:flex;justify-content:center}
+
+/* ====== CUPOM 80mm ====== */
+#ticket{
+  width:72mm;               /* área útil dentro dos 80mm */
+  background:#fff;color:#000;
+  padding:3mm 2mm;
+  font-family:"Arial Narrow",Arial,Helvetica,sans-serif;
+  font-size:11.5pt;line-height:1.25;
+  box-shadow:0 2px 10px rgba(0,0,0,.2);
+}
+#ticket .title{text-align:center;font-weight:900;font-size:15pt;letter-spacing:.5px;border-top:2px solid #000;border-bottom:2px solid #000;padding:2mm 0;margin-bottom:2mm}
+#ticket .big{border:2px solid #000;padding:2mm;margin:2mm 0;text-align:center}
+#ticket .big .l{font-size:9pt;font-weight:700;text-transform:uppercase}
+#ticket .big .v{font-size:17pt;font-weight:900;line-height:1.1}
+#ticket .big.row{display:flex;padding:0}
+#ticket .big.row>div{flex:1;padding:2mm 1mm}
+#ticket .big.row>div+div{border-left:2px solid #000}
+#ticket .sec{background:#000;color:#fff;font-weight:900;font-size:10.5pt;text-transform:uppercase;padding:1mm 2mm;margin:3mm 0 1.5mm;letter-spacing:.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#ticket .f{padding:.8mm 0;border-bottom:1px dotted #000;word-break:break-word;overflow-wrap:anywhere}
+#ticket .f b{font-weight:900}
+#ticket .f .v{font-weight:600}
+#ticket .alert{border:2px solid #000;padding:1.5mm 2mm;margin:1.5mm 0;font-weight:800}
+#ticket .alert .l{font-size:9pt;text-transform:uppercase}
+#ticket .note{font-size:9pt;text-align:center;margin-top:3mm;padding-top:2mm;border-top:1px dashed #000}
+#ticket .check{margin-top:3mm;font-size:10.5pt;font-weight:700;line-height:2}
+#ticket .stamp{font-size:8.5pt;text-align:center;margin-top:3mm}
+#ticket .empty{text-align:center;color:#777;padding:10mm 0;font-size:11pt}
+
+/* ====== IMPRESSÃO ====== */
+@page{size:80mm auto;margin:0}
+@media print{
+  html,body{background:#fff;margin:0;padding:0;width:80mm}
+  .panel,.app>.panel{display:none!important}
+  .app{display:block;padding:0;margin:0;max-width:none}
+  .preview-wrap{display:block}
+  #ticket{width:72mm;margin:0 auto;box-shadow:none;padding:2mm 0}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="panel">
+    <h1>🖨️ Imprimir encomenda (80mm)</h1>
+    <p>Cole aqui o resumo recebido no WhatsApp. O cupom aparece ao lado já formatado.</p>
+    <textarea id="input" placeholder="Cole aqui o resumo da encomenda..."></textarea>
+    <div class="btns">
+      <button class="b-print" id="printBtn">Imprimir cupom</button>
+      <button class="b-clear" id="clearBtn">Limpar</button>
+    </div>
+  </div>
+  <div class="preview-wrap"><div id="ticket"><div class="empty">Cole o resumo para ver o cupom</div></div></div>
+</div>
+
+<script>
+(function(){
+  const input=document.getElementById('input');
+  const ticket=document.getElementById('ticket');
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const clean=s=>s.replace(/[*_~`]/g,'').trim();         // remove marcações do WhatsApp
+  const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const isRule=s=>/^[-–—_=\s]{3,}$/.test(s);
+
+  function parse(text){
+    const data={title:'',sections:[],footer:[]};
+    let sec=null,last=null;
+    text.split(/\r?\n/).forEach(raw=>{
+      const line=clean(raw);
+      if(!line||isRule(line)){last=null;return;}
+      const m=line.match(/^([^:]{1,40}):\s*(.*)$/);
+      if(m){
+        if(!sec){sec={name:'',fields:[]};data.sections.push(sec);}
+        last={label:m[1].trim(),value:m[2].trim()};
+        sec.fields.push(last);return;
+      }
+      const letters=line.replace(/[^A-Za-zÀ-ÿ]/g,'');
+      const upper=letters.length>2&&line===line.toUpperCase();
+      if(upper&&!data.title&&!data.sections.length){data.title=line;return;}
+      if(upper&&line.length<45){sec={name:line,fields:[]};data.sections.push(sec);last=null;return;}
+      if(/^aten[cç][aã]o/i.test(line)){data.footer.push(line);last=null;return;}
+      if(last){last.value+=(last.value?' ':'')+line;}      // continuação de observação longa
+      else data.footer.push(line);
+    });
+    return data;
+  }
+
+  function find(data,key){
+    for(const s of data.sections)for(const f of s.fields)
+      if(norm(f.label).startsWith(key))return f;
+    return null;
+  }
+
+  function render(){
+    const text=input.value.trim();
+    if(!text){ticket.innerHTML='<div class="empty">Cole o resumo para ver o cupom</div>';return;}
+    const d=parse(text);
+    const used=new Set();
+    let h='<div class="title">'+esc(d.title||'ENCOMENDA DE TORTA')+'</div>';
+
+    // Destaque: data / horário / recebimento
+    const dt=find(d,'data'),hr=find(d,'horario'),rc=find(d,'recebimento');
+    if(dt||hr){
+      h+='<div class="big row">';
+      if(dt){h+='<div><div class="l">Data</div><div class="v">'+esc(dt.value)+'</div></div>';used.add(dt);}
+      if(hr){h+='<div><div class="l">Horário</div><div class="v">'+esc(hr.value)+'</div></div>';used.add(hr);}
+      h+='</div>';
+    }
+    if(rc){h+='<div class="big"><div class="l">Recebimento</div><div class="v" style="font-size:14pt">'+esc(rc.value)+'</div></div>';used.add(rc);}
+
+    // Alerta de alergias (só se houver conteúdo relevante)
+    const al=find(d,'alergia');
+    if(al){
+      used.add(al);
+      if(!/^(n[aã]o informado|nenhum[a]?|n[aã]o|-)?\.?$/i.test(al.value.trim()))
+        h+='<div class="alert"><div class="l">⚠ Alergias / restrições</div>'+esc(al.value)+'</div>';
+    }
+
+    // Seções
+    d.sections.forEach(s=>{
+      const fs=s.fields.filter(f=>!used.has(f));
+      if(!fs.length)return;
+      if(s.name)h+='<div class="sec">'+esc(s.name)+'</div>';
+      fs.forEach(f=>{
+        h+='<div class="f"><b>'+esc(f.label)+':</b> <span class="v">'+esc(f.value)+'</span></div>';
+      });
+    });
+
+    if(d.footer.length)h+='<div class="note">'+d.footer.map(esc).join('<br>')+'</div>';
+
+    h+='<div class="check">☐ Conferido com cliente<br>☐ Valor confirmado<br>☐ Sinal pago</div>';
+    const n=new Date();
+    h+='<div class="stamp">Impresso em '+n.toLocaleDateString('pt-BR')+' às '+n.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'</div>';
+    h+='<div style="height:8mm"></div>';
+    ticket.innerHTML=h;
+  }
+
+  input.addEventListener('input',render);
+  document.getElementById('printBtn').onclick=()=>{
+    if(!input.value.trim()){alert('Cole o resumo da encomenda primeiro.');return;}
+    render();window.print();
+  };
+  document.getElementById('clearBtn').onclick=()=>{input.value='';render();input.focus();};
+})();
+</script>
+</body>
+</html>
